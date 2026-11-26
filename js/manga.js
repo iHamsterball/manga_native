@@ -2685,6 +2685,15 @@ let init = () => {
                 break;
         }
     }, false);
+    document.addEventListener('visibilitychange', () => {
+        console.log(...Badge.args(badges.MangaNative), `Page visibility changed: ${document.visibilityState}`);
+        if (document.visibilityState !== 'hidden') return;
+
+        ['video-primary', 'video-secondary'].slice(0, controller.step)
+            .map(id => document.getElementById(id))
+            .filter(video => video instanceof HTMLVideoElement && video.parentNode.classList.contains('video'))
+            .forEach(video => video.pause());
+    });
     Array.from(document.querySelectorAll('button[data-setting]')).forEach(element => (
         element.addEventListener('click', event => {
             let callbacks = {

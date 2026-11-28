@@ -622,6 +622,11 @@ class Base {
         return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(size)} ${units[unit]}`;
     }
 
+    /**
+     * Load files from handle
+     * @param {FileSystemDirectoryHandle} handle - Handle from File System Access API
+     * @returns {Array<FileSystemFileHandle>} Array of each file handle in specified directory
+     */
     async _load_files(handle) {
         let files = (await Array.fromAsync(handle.entries(), ([_, entry], index) => entry))
             .filter(entry => entry.kind === 'file')

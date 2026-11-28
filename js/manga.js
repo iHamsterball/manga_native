@@ -69,7 +69,6 @@ class Base {
         this.webrtc.pc.ondatachannel = this._webrtc_dc_callback.bind(this);
         this.webrtc.ctrl.onmessage = this._webrtc_control_callback.bind(this);
 
-        this._init_indexeddb();
         this._init_observer();
         this._reset_hinter();
         this._set_version();
@@ -400,7 +399,7 @@ class Base {
         // When step changes from 2 to 1, if this.offset is 1, this.cur should NOT BE this.files.length
         // Or the last page becomes blank
         if (this.step == 1 && this.offset == 1 && this.cur == this.files.length) this.cur -= 1;
-        if (update) this._write_settings().then(_ => this._update());
+        if (update) this.db.update_settings(this.handle, this.settings).then(_ => this._update());
     }
 
     /**
@@ -419,7 +418,7 @@ class Base {
             const step = value ? 1 : 2;
             this.toggle_step(step, update);
             this._reset_hinter();
-            if (update) this._write_settings().then(_ => this._update());
+            if (update) this.db.update_settings(this.handle, this.settings).then(_ => this._update());
         }
     }
 
@@ -450,7 +449,7 @@ class Base {
         // If step is 2 and offset is 1,
         // after toggle offset to 0, this.cur might exceed the length of files.
         if (this.step == 2 && this.cur >= this.files.length) this.cur -= this.step;
-        if (update) this._write_settings().then(_ => this._update());
+        if (update) this.db.update_settings(this.handle, this.settings).then(_ => this._update());
     }
 
     /**
@@ -469,7 +468,7 @@ class Base {
             Notifier.show_dir();
             this.ltr = value ? -1 : 1;
             this._reset_hinter();
-            if (update) this._write_settings().then(_ => this._update());
+            if (update) this.db.update_settings(this.handle, this.settings).then(_ => this._update());
         }
     }
 
@@ -496,7 +495,7 @@ class Base {
             this.vertical = value;
             this._reset_hinter();
             // If vertical mode is enabled, step should be 1
-            if (update) this._write_settings();
+            if (update) this.db.update_settings(this.handle, this.settings);
         }
     }
 
@@ -831,37 +830,6 @@ class Base {
     }
 
     /**
-     * Initializes the IndexedDB database for storing reader settings.
-     * Creates a database named 'manga-native-database' with a 'settings' object store.
-     * @private
-     */
-    _init_indexeddb() {
-        if (this.db !== null) return;
-        const name = 'manga-native-database';
-        const version = 1; // NOT float number
-        const request = indexedDB.open(name, version);
-        request.onsuccess = event => {
-            this.db = event.target.result;
-            window.db = this.db;
-            window.db.onversionchange = _ => {
-                Notifier.loading();
-                window.db.close();
-                console.warn(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Reloading...');
-                location.reload();
-            }
-        };
-        request.onblocked = event => console.error(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Open failed:', event.target.errorCode);
-        request.onerror = event => console.error(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Open failed:', event.target.errorCode);
-        request.onupgradeneeded = event => {
-            this.db = event.target.result;
-            window.db = this.db;
-            const name = 'settings';
-            this.db.createObjectStore(name, { keyPath: 'handle', autoIncrement: false });
-            console.info(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Upgrade needed.');
-        };
-    }
-
-    /**
      * Initializes intersection observers for image loading, page step tracking, and scroll progress.
      * - image: Handles lazy loading of images when they enter viewport
      * - step: Tracks visibility of secondary image for auto single/double page mode
@@ -914,7 +882,7 @@ class Base {
                 // This intersection observer is used to autohide secondary image on devices
                 // which is not wide enough to display in double page mode,
                 // So save those changes into settings will be meaningless.
-                // if (this.type != type.undefined) this._write_settings().then(_ => this._update());
+                // if (this.type != type.undefined) this.db.update_settings(this.handle, this.settings).then(_ => this._update());
 
                 // After logic change, no need to call update now
                 // if (controller.type != type.undefined) controller._update();
@@ -1518,71 +1486,26 @@ class Base {
     }
 
     /**
-     * Read current handle settings and update it if needed.
+     * Load current handle settings and update it if needed.
      * @async
      */
     async _update_settings() {
-        // TODO: The Unique ID may change sometimes, consider using path as key instead.
         if (this.handle === undefined) return;
-        const handle = await this.handle.getUniqueId();
-        let payload = this.settings;
-        payload.name = this.handle.name;
-        payload.handle = handle;
-
         // If rotate wrapper is activated, pause all load and save actions.
         // TODO: Open or switch episode while rotate wrapper is on.
         if (this.rotate != this.rotate_flags.default) return;
 
         // Load settings from IndexedDB
-        this.db.transaction('settings').objectStore('settings')
-            .get(handle).onsuccess = event => {
-                const result = event.target.result;
-                if (typeof result === 'undefined') {
-                    // If current handle is not in database, save its settings.
-                    this._write_settings();
-                } else {
-                    // If current handle found in database, load its settings.
-                    this.settings = result;
-                    // If settings from database differs from current setting
-                    const _equal = (a, b) => {
-                        const keys = Object.keys(b).sort();
-                        return Object.keys(a).sort().every((key, index) => a[key] === b[keys[index]]);
-                    }
-                    if (_equal(payload, result) == false) {
-                        this._update();
-                        this._sync_setting();
-                    }
-                    console.info(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Settings loaded.', payload);
-                }
-            }
-    }
-
-    /**
-     * Update current handle settings.
-     * @async
-     */
-    async _write_settings() {
-        if (this.handle === undefined) return;
-        const handle = await this.handle.getUniqueId();
-        let payload = this.settings;
-        payload.name = this.handle.name;
-        payload.handle = handle;
-
-        return new Promise((resolve, reject) => {
-            // Write settings to IndexedDB
-            const transaction = this.db.transaction(['settings'], 'readwrite')
-            const store = transaction.objectStore('settings');
-            const request = store.put(payload);
-            request.onsuccess = _ => {
-                console.info(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Settings updated.', payload);
-                resolve();
-            }
-            request.onerror = error => {
-                console.error(...Badge.args(badges.MangaNative, badges.IndexedDB), 'Settings update failed:', error);
-                reject(error);
-            }
-        });
-
+        const payload = this.settings;
+        const result = await this.db.update_settings(this.handle, this.settings, true);
+        // If current handle found in database, load its settings.
+        this.settings = result;
+        // If settings from database differs from current setting
+        if (this.db.equal(payload, result) == false) {
+            this._update();
+            this._sync_setting();
+        }
+        console.info(...Badge.args(badges.IndexedDB), 'Settings loaded.', result);
     }
 
     //* @deprecated
@@ -2763,7 +2686,7 @@ let init = () => {
         };
         (ops[event.code] || (() => void 0))();
     };
-    window.db = null;
+    window.db = new IndexedDB();
     window.rotator = new Worker('/js/rotator.js');
     window.webrtc = new WebRTC();
     window.controller = new Base();

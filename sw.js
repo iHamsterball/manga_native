@@ -12,9 +12,10 @@ const css = [
     '/css/fonts.css',
 ];
 const js = [
-    '/js/mime.js',
     '/js/badge.js',
+    '/js/indexeddb.js',
     '/js/manga.js',
+    '/js/mime.js',
     '/js/psd.js',
     '/js/rotator.js',
     '/js/signaling.js',
